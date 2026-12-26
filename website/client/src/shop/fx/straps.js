@@ -1,0 +1,61 @@
+// Straps and bracelets. The same parts close round a wrist of any size, or lie open so that you can see the back of the watch.
+import { Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { loft, plate, slab, sweep, wrap } from './forge.js';
+import { cloth, metal, picture, shine } from './metal.js';
+
+// Bracelets are rows of links. x: middle of the link and w: its width, both as a share of the bracelet; l: length and shift: place, as a share of the row.
+const LINKS = {
+  three: { pitch: 7.4, thick: 3.1, cols: [{ x: -.342, w: .312, l: .95, brush: 1 }, { x: .342, w: .312, l: .95, brush: 1 }, { x: 0, w: .362, l: .95, shift: .5, up: .12 }] },
+  five: { pitch: 6, thick: 2.9, cols: [{ x: -.392, w: .212, l: .94, brush: 1 }, { x: .392, w: .212, l: .94, brush: 1 }, { x: -.19, w: .182, l: .46, shift: .25, dome: .5 }, { x: 0, w: .182, l: .46, shift: 0, dome: .5 }, { x: .19, w: .182, l: .46, shift: .25, dome: .5 }, { x: -.19, w: .182, l: .46, shift: .75, dome: .5 }, { x: 0, w: .182, l: .46, shift: .5, dome: .5 }, { x: .19, w: .182, l: .46, shift: .75, dome: .5 }] },
+  vee: { pitch: 7, thick: 2.8, cols: [{ x: -.33, w: .34, l: .95, skew: .16, brush: 1 }, { x: .33, w: .34, l: .95, skew: -.16, brush: 1 }, { x: 0, w: .33, l: .95, shift: .1, up: .1 }] },
+  president: { pitch: 5, thick: 2.9, cols: [{ x: -.345, w: .305, l: .93, brush: 1, dome: .45, r: 1.2 }, { x: .345, w: .305, l: .93, brush: 1, dome: .45, r: 1.2 }, { x: 0, w: .375, l: .93, dome: .6, r: 1.2 }] },
+  prx: { pitch: 7, thick: 3, cols: [{ x: 0, w: 1, l: .62, brush: 1 }, { x: 0, w: .86, l: .42, shift: .5, up: -.25 }] },
+  titane: { pitch: 9.6, thick: 3, cols: [{ x: 0, w: 1, l: .80, brush: 1 }, { x: 0, w: .5, l: .34, shift: .5, up: .22, dome: .3 }] },
+  pressed: { pitch: 4.6, thick: 1.9, cols: [{ x: 0, w: .56, l: .93, dome: .25 }, { x: -.395, w: .2, l: .93, dome: .25 }, { x: .395, w: .2, l: .93, dome: .25 }] },
+  beads: { pitch: 3.2, thick: 2.3, cols: [-2, -1, 0, 1, 2].flatMap(i => [{ x: i * .2, w: .19, l: .94, shift: i % 2 ? .5 : 0, dome: .6, r: 1.1 }]) },
+};
+const SOLID = {
+  leather: { thick: 3.5, thin: 2.3, bulge: .5, grain: 'plain', tile: 14, bump: 2.2, rough: .58 }, fabric: { thick: 2.5, thin: 2.2, bulge: 0, grain: 'nylon', tile: 12, bump: 1.2, rough: .85 }, nylon: { thick: 1.9, thin: 1.8, bulge: 0, grain: 'nylon', tile: 16, bump: 2.4, rough: .85 },
+  rubber: { thick: 4.6, thin: 3.2, bulge: .4, grain: 'plain', tile: 16, bump: .5, rough: .5 }, resin: { thick: 4.2, thin: 2.8, bulge: .3, grain: 'plain', tile: 16, bump: .4, rough: .52 }, mesh: { thick: 1.7, thin: 1.7, bulge: 0, grain: 'mesh', tile: 9, bump: 3, rough: .34, metallic: 1 },
+};
+const INKS = { black: '#26272b', pinksteel: '#e8a7c3', steel: '#d5d8dc' }, up = new Vector3(), along = new Vector3(), side = new Vector3(1, 0, 0);
+
+export function strap(watch) {
+  const { m, z, belt, W, edge } = watch, spec = m.strap, T = m.thick, tone = spec.tone || m.tone, row = LINKS[spec.kind], solid = SOLID[spec.kind], full = spec.wide || m.band - .3, narrow = spec.narrow || (spec.kind === 'resin' ? .72 : .84), into = new Group(), kept = []; belt.add(into);
+  const free = !m.lugs, y0 = free ? edge(0) - (m.digital ? 1.6 : 1) : m.high / 2 - (['wire', 'bar'].includes(m.lugs) ? 1 : 2.7), z0 = free ? -T * .1 : ['wire', 'bar'].includes(m.lugs) ? -T * .16 : -T * .25, big = spec.bold ? 1.2 : 1, pitch = row && row.pitch * big, thick = (spec.thick || (row || solid).thick) * (spec.bold ? 1.12 : 1);
+  const bright = shine(tone), middle = spec.mid ? shine(spec.mid) : bright, brushed = metal(tone === 'steel' ? 'brushed' : tone), metalPart = shine(['gold', 'rose', 'pink', 'black', 'gun', 'blue', 'bronze'].includes(m.tone) ? m.tone : 'steel'), widthAt = (s, long) => full * (spec.kind === 'resin' ? 1 - (1 - narrow) * Math.min(1, s / 15) ** .8 : 1 - (1 - narrow) * Math.min(1, s / long));
+  const put = (g, skin) => { const o = new Mesh(g, skin); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; into.add(o); return o; }, box = (w, l, t, r = .5, dome = 0, b = .28) => loft(plate(w, l, r, r > .7 ? 6 : 3), [[b, -t / 2], [0, -t / 2 + b], [0, t / 2 - b], [b, t / 2], ...(dome ? [[Math.min(w, l) * .16, t / 2 + dome * .55], [Math.min(w, l) * .28, t / 2 + dome * .85], [Math.min(w, l) * .42, t / 2 + dome]] : [])], { points: true, top: true, bottom: true, flat: 8, round: dome > .4 }).geometry();
+  const parts = row && row.cols.map(c => { const g = box(c.w * full - .12, c.l * pitch, thick, c.r || .45, c.dome || 0); if (c.skew) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + p.getX(i) * c.skew * (pitch / 6.2)); p.needsUpdate = true; g.computeVertexNormals(); } kept.push(g); return g; });
+  const perimeter = 2 * (full + thick), skin = solid && cloth(spec.kind === 'mesh' ? INKS[tone] || INKS.steel : spec.ink, spec.grain || solid.grain, perimeter / solid.tile, 1, { bump: solid.bump, rough: solid.rough, metallic: solid.metallic || 0, deep: spec.kind === 'mesh' ? .8 : spec.grain === 'croc' ? .6 : spec.grain === 'knit' ? .85 : spec.kind === 'rubber' || spec.kind === 'resin' ? .15 : .5 });
+  const band = spec.stripe && cloth(spec.stripe, solid.grain, 2 * full * .34 / solid.tile, 1, { bump: solid.bump, rough: solid.rough, deep: .5 });
+  const thread = spec.stitch && new MeshStandardMaterial({ color: spec.stitch, roughness: .8 }), stitch = thread && box(.5, 1.75, .4, .22, 0, .1); if (stitch) kept.push(stitch);
+  const words = spec.word && (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d'); g.fillStyle = spec.print; g.font = "700 74px 'Instrument Sans', Arial, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '10px'; g.fillText(spec.word, 261, 66); return new MeshStandardMaterial({ map: picture(c), transparent: true, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }); })();
+  watch.kept.push(...kept, bright, middle, brushed, metalPart, ...(skin ? [skin, ...(skin.userData.also || [])] : []), ...(thread ? [thread] : []), ...(band ? [band, ...(band.userData.also || [])] : []), ...(words ? [words, words.map] : []));
+
+  return (long, open) => {
+    for (const o of [...into.children]) { into.remove(o); if (o.isInstancedMesh) o.dispose(); else if (!kept.includes(o.geometry)) o.geometry.dispose(); }
+    const path = wrap({ y: y0, z: z0, long, lean: free ? 1 : .92, open }), frame = (s, lower, lift = 0) => { const f = path(s), k = lower ? -1 : 1; return { o: [0, k * (f.o[1] + f.up[1] * lift), f.o[2] + f.up[2] * lift], up: [0, k * f.up[1], f.up[2]] }; };
+    watch.foot = Math.max(m.high / 2, ...Array.from({ length: 40 }, (_, i) => { const f = path(i / 39 * long); return f.o[1] + f.up[1] * (thick / 2 + .3); }));      // the lowest point of the closed strap: that is what the watch stands on
+    /** A sheet or band that follows the path from s0 to s1. */
+    const run = (lower, s0, s1, n, shape, material, lift = 0, extra) => { const list = Array.from({ length: n + 1 }, (_, i) => s0 + (s1 - s0) * i / n), order = lower ? [...list].reverse() : list; return put(sweep(order.map(s => frame(s, lower, lift)), k => shape(order[k]), { crease: .7, ...extra }).geometry(), material); };
+    /** The same part many times. */
+    const many = (g, material, n, place) => { const o = new InstancedMesh(g, material, n), q = new Matrix4(); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; for (let i = 0; i < n; i++) { const { s, lower, x = 0, lift = 0, sx = 1 } = place(i), f = frame(s, lower, lift); up.set(...f.up); along.crossVectors(up, side); q.makeBasis(side, along, up); q.setPosition(x * (lower ? 1 : 1), f.o[1], f.o[2]); if (sx !== 1) { q.elements[0] *= sx; } o.setMatrixAt(i, q); } o.instanceMatrix.needsUpdate = true; into.add(o); return o; };
+    const thin = widthAt(long, long);
+    if (row) {
+      const n = Math.max(3, Math.round((long - 3) / pitch)), step = (long + 1) / n; row.cols.forEach((c, i) => many(parts[i], c.brush ? brushed : middle, n * 2, k => { const lower = k >= n, s = ((k % n) + .5 + (c.shift || 0)) * step - (free ? 0 : 1.2), sx = widthAt(s, long) / full; return { s, lower, x: c.x * full * sx, lift: c.up || 0, sx }; }));
+      if (!free) for (const lower of [false, true]) { const k = lower ? -1 : 1, a = { o: [0, k * W * .55, z0 + 1.4], up: [0, k * .22, .975] }, b = { o: [0, k * (y0 - .2), z0 + .15], up: [0, k * .60, .80] }, order = lower ? [b, a] : [a, b]; put(sweep(order, () => slab(m.band - .16, thick * 1.02, .3), { crease: .7 }).geometry(), brushed); }
+      const w = thin + .5, seal = () => slab(w, 1.5, .5); if (open < .03) { const list = [...Array.from({ length: 9 }, (_, i) => frame(long - 11 + i * 1.375, false, thick / 2 + .5)), ...Array.from({ length: 8 }, (_, i) => frame(long - (i + 1) * 1.375, true, thick / 2 + .5))]; put(sweep(list, seal, { crease: .7 }).geometry(), brushed); } else run(true, long - 14, long + 8, 14, seal, brushed, thick / 2 + .3);
+    } else {
+      const base = solid.thin * (spec.thick ? spec.thick / solid.thick : 1), t = s => thick + (base - thick) * Math.min(1, s / (long * .5)), shape = s => slab(widthAt(s, long), t(s), spec.kind === 'mesh' ? .35 : .8, solid.bulge * Math.max(0, 1 - s / 26)), tail = open < .03 ? 0 : 26, tip = s => { const over = (s - (long + tail - 7)) / 7, k = over > 0 ? Math.sqrt(Math.max(.02, 1 - (over * .98) ** 2)) : 1; return k; };
+      run(false, 0, long, 46, shape, skin, 0, { long: solid.tile }); run(true, 0, long + tail, 60, s => { const w = widthAt(Math.min(s, long), long) * (tail ? tip(s) : 1); return slab(w, t(s), Math.min(.8, w * .2), solid.bulge * Math.max(0, 1 - s / 26)); }, skin, 0, { long: solid.tile });
+      if (band) for (const lower of [false, true]) run(lower, .4, long + (lower ? tail - 3 : 0), 46, s => slab(widthAt(Math.min(s, long), long) * .34, .24, .08), band, thick / 2, { long: solid.tile });
+      const over = base; if (!tail && spec.kind !== 'mesh') run(false, long - 25, long, 24, s => { const e = 1 - (s - (long - 25)) / 7, k = e > 0 ? Math.sqrt(Math.max(.02, 1 - (e * .98) ** 2)) : 1; return slab(thin * k, base * .9, .5); }, skin, over, { long: solid.tile });
+      if (stitch) { const n = Math.floor((long - 5) / 2.75), rows = [[0, -1], [0, 1], [1, -1], [1, 1]]; many(stitch, thread, n * 4, i => { const [lower, q] = rows[Math.floor(i / n)], s = 4 + (i % n) * 2.75; return { s, lower: !!lower, x: q * (widthAt(s, long) / 2 - 1.75), lift: t(s) / 2 + solid.bulge * Math.max(0, 1 - s / 26) * .42 + .02 }; }); }
+      if (words) for (const lower of [false, true]) { const g = sweep((lower ? [12, 10.5, 9, 7.5] : [7.5, 9, 10.5, 12]).map(s => frame(s, lower, t(s) / 2 + .06)), () => [[full * .40, 0], [-full * .40, 0]].reverse(), { closed: false, caps: false }).geometry(), uv = g.attributes.uv; const v = new Set(), a = g.attributes.position; for (let i = 0; i < a.count; i++) v.add(i); for (let i = 0; i < uv.count; i++) uv.setXY(i, a.getX(i) / (full * .8) + .5, Math.floor(i / 2) / 3); put(g, words).castShadow = false; }
+      // The buckle, and the two loops that hold the end of the strap.
+      const wide = thin + 3.6, high = base + 1.5, bar = [[0, 4.2, wide, 1.7], [0, -4.2, wide, 1.7], [wide / 2 - .85, 0, 1.7, 9], [-wide / 2 + .85, 0, 1.7, 9], [0, .4, 1.3, 8.4]]; const seat = open < .03 ? long - 1 : long + 2; if (spec.kind === 'mesh') { run(false, long - 9, long, 8, () => slab(thin + 1, 1.8, .5), metalPart, base / 2 + .6); return; }
+      bar.forEach(([x, y, w, l], i) => { const g = box(w, l, i === 4 ? .9 : high * .62, .5, 0, .2), o = put(g, metalPart), f = frame(seat, false, i === 4 ? base + .9 : base * .5 + .2); up.set(...f.up); along.crossVectors(up, side); o.matrixAutoUpdate = false; o.matrix.makeBasis(side, along, up); o.matrix.setPosition(x, f.o[1] + along.y * y, f.o[2] + along.z * y); });
+      for (const s of [long - 9, long - 18]) { const g = box(thin + 1.4, 4, open < .03 ? base * 2 + 1.5 : base + 1.4, .5, 0, .3), o = put(g, spec.kind === 'nylon' ? metalPart : skin), f = frame(s, false, open < .03 ? base * .5 : 0); up.set(...f.up); along.crossVectors(up, side); o.matrixAutoUpdate = false; o.matrix.makeBasis(side, along, up); o.matrix.setPosition(...f.o); }
+    }
+  };
+}
